@@ -1,0 +1,51 @@
+version: '3.8'
+
+services:
+  vnc-browser:
+    build: ./vnc-browser
+    container_name: vnc-browser
+    ports:
+      - "5901:5901"
+      - "6901:6901"
+    environment:
+      - VNC_PW=vncpassword
+      - VNC_RESOLUTION=1920x1080
+      - DISPLAY=:1
+    shm_size: 2gb
+    networks:
+      - automation-network
+
+  backend:
+    build: ./backend
+    container_name: automation-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - VNC_HOST=vnc-browser
+      - VNC_PORT=5901
+      - VNC_PASSWORD=vncpassword
+    depends_on:
+      - vnc-browser
+    networks:
+      - automation-network
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  frontend:
+    build: ./frontend
+    container_name: automation-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - REACT_APP_API_URL=http://localhost:8000
+    depends_on:
+      - backend
+    networks:
+      - automation-network
+
+networks:
+  automation-network:
+    driver: bridge
+
+
+
