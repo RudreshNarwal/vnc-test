@@ -10,6 +10,7 @@ from playwright.async_api import async_playwright
 from playwright.sync_api import sync_playwright
 import time
 import logging
+import httpx
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -129,36 +130,55 @@ async def execute_task(request: ExecutionRequest):
     
     return execution_status[execution_id]
 
+
 async def run_automation(execution_id: str, task_id: str, headless: bool):
     try:
-        # Use sync playwright for simplicity in the exec environment
-        with sync_playwright() as p:
-            # Connect to browser running in VNC container
-            browser = p.chromium.connect_over_cdp("ws://vnc-browser:9222")
+        async with async_playwright() as p:
+            # First, get the WebSocket endpoint
+            async with httpx.AsyncClient() as client:
+                # Get the browser WebSocket endpoint
+                response = await client.get("http://vnc-browser:9222/json/version")
+                ws_endpoint = response.json()["webSocketDebuggerUrl"]
             
-            # Create a new page
-            page = browser.new_page()
+            # Connect to existing browser
+            browser = await p.chromium.connect_over_cdp(ws_endpoint)
             
-            # Execute the task script
+            # Create new context and page
+            context = await browser.new_context(viewport={'width': 1920, 'height': 1080})
+            page = await context.new_page()
+            
+            # Get task script
             task_script = tasks[task_id]["script"]
-            exec_globals = {
-                'page': page,
-                'browser': browser,
-                'time': time
-            }
             
-            exec(task_script, exec_globals)
+            # Parse and execute commands safely (instead of exec)
+            lines = task_script.strip().split('\n')
+            for line in lines:
+                line = line.strip()
+                if line.startswith('page.goto'):
+                    url = line.split('"')[1]
+                    await page.goto(url)
+                elif line.startswith('page.wait_for_timeout'):
+                    timeout = int(line.split('(')[1].split(')')[0])
+                    await page.wait_for_timeout(timeout)
+                elif 'locator' in line and 'fill' in line:
+                    selector = line.split('"')[1]
+                    text = line.split('"')[3]
+                    await page.locator(selector).fill(text)
+                elif 'press' in line:
+                    key = line.split('"')[1]
+                    await page.keyboard.press(key)
             
             execution_status[execution_id]["status"] = "completed"
             execution_status[execution_id]["completed_at"] = datetime.utcnow().isoformat()
             
-            page.close()
-            browser.close()
+            await page.close()
+            await context.close()
         
     except Exception as e:
         logger.error(f"Automation failed: {e}")
         execution_status[execution_id]["status"] = "failed"
         execution_status[execution_id]["error"] = str(e)
+
 
 @app.get("/api/execution/{execution_id}")
 async def get_execution_status(execution_id: str):

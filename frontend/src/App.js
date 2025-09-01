@@ -4,6 +4,7 @@ import axios from 'axios';
 import './App.css';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
+const VNC_URL = process.env.REACT_APP_VNC_URL || 'http://localhost:6901';
 
 function App() {
   const [selectedTask, setSelectedTask] = useState('live-browser-test');
@@ -217,9 +218,10 @@ function App() {
             <div className="browser-content">
               {vncFrame ? (
                 <iframe
-                  src="http://localhost:6901"
+                  src={`${VNC_URL}/vnc.html?autoconnect=true&password=vncpassword`}
                   title="VNC Display"
                   style={{ width: '100%', height: '100%', border: 'none' }}
+                  allow="clipboard-read; clipboard-write"
                 />
               ) : (
                 <div className="placeholder">
