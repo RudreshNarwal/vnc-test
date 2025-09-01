@@ -5,12 +5,15 @@ USER 0
 RUN apt-get update && apt-get install -y \
     python3 \
     python3-pip \
-    chromium-browser \
-    chromium-chromedriver \
-    socat \
+    nodejs \
+    npm \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip3 install selenium==4.23.0
+RUN pip3 install playwright==1.40.0
+
+# Install Playwright browsers
+RUN playwright install chromium
+RUN playwright install-deps chromium
 
 COPY startup.sh /startup.sh
 RUN chmod +x /startup.sh

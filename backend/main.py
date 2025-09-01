@@ -6,11 +6,8 @@ import asyncio
 import json
 import uuid
 from datetime import datetime
-from selenium import webdriver
-from selenium.webdriver.common.by import By
-from selenium.webdriver.chrome.service import Service
-from selenium.webdriver.support.ui import WebDriverWait
-from selenium.webdriver.support import expected_conditions as EC
+from playwright.async_api import async_playwright
+from playwright.sync_api import sync_playwright
 import time
 import logging
 
@@ -45,12 +42,12 @@ tasks = {
         "id": "live-browser-test",
         "name": "Live Browser Test",
         "script": """
-driver.get("https://www.google.com")
-time.sleep(2)
-search_box = driver.find_element(By.NAME, "q")
-search_box.send_keys("VNC automation POC test")
-search_box.submit()
-time.sleep(3)
+page.goto("https://www.google.com")
+page.wait_for_timeout(2000)
+search_box = page.locator('input[name="q"]')
+search_box.fill("VNC automation POC test")
+search_box.press("Enter")
+page.wait_for_timeout(3000)
 """,
         "status": "ready"
     },
@@ -58,12 +55,12 @@ time.sleep(3)
         "id": "data-entry-automation",
         "name": "Data Entry Automation",
         "script": """
-driver.get("https://www.wikipedia.org")
-time.sleep(2)
-search_box = driver.find_element(By.NAME, "search")
-search_box.send_keys("Automation testing")
-search_box.submit()
-time.sleep(3)
+page.goto("https://www.wikipedia.org")
+page.wait_for_timeout(2000)
+search_box = page.locator('input[name="search"]')
+search_box.fill("Automation testing")
+search_box.press("Enter")
+page.wait_for_timeout(3000)
 """,
         "status": "ready"
     },
@@ -71,15 +68,15 @@ time.sleep(3)
         "id": "invoice-processing",
         "name": "Invoice Processing",
         "script": """
-driver.get("https://github.com")
-time.sleep(2)
-search_button = driver.find_element(By.CSS_SELECTOR, '[data-target="qbsearch-input.inputButton"]')
+page.goto("https://github.com")
+page.wait_for_timeout(2000)
+search_button = page.locator('[data-target="qbsearch-input.inputButton"]')
 search_button.click()
-time.sleep(1)
-search_input = driver.find_element(By.CSS_SELECTOR, '#query-builder-test')
-search_input.send_keys("vnc automation")
-search_input.submit()
-time.sleep(3)
+page.wait_for_timeout(1000)
+search_input = page.locator('#query-builder-test')
+search_input.fill("vnc automation")
+search_input.press("Enter")
+page.wait_for_timeout(3000)
 """,
         "status": "ready"
     }
@@ -134,36 +131,29 @@ async def execute_task(request: ExecutionRequest):
 
 async def run_automation(execution_id: str, task_id: str, headless: bool):
     try:
-        # Setup Chrome options
-        options = webdriver.ChromeOptions()
-        options.add_argument('--no-sandbox')
-        options.add_argument('--disable-dev-shm-usage')
-        
-        # For visible mode, rely on DISPLAY env in the VNC container
-        if headless:
-            options.add_argument('--headless=new')
-        # Ensure correct Chromium binary inside container
-        options.binary_location = '/usr/bin/chromium-browser'
-        
-        # Connect to remote Chrome in VNC container
-        driver = webdriver.Remote(command_executor='http://vnc-browser:9515', options=options)
-        
-        # Execute the task script
-        task_script = tasks[task_id]["script"]
-        exec_globals = {
-            'driver': driver,
-            'By': By,
-            'WebDriverWait': WebDriverWait,
-            'EC': EC,
-            'time': time
-        }
-        
-        exec(task_script, exec_globals)
-        
-        execution_status[execution_id]["status"] = "completed"
-        execution_status[execution_id]["completed_at"] = datetime.utcnow().isoformat()
-        
-        driver.quit()
+        # Use sync playwright for simplicity in the exec environment
+        with sync_playwright() as p:
+            # Connect to browser running in VNC container
+            browser = p.chromium.connect_over_cdp("ws://vnc-browser:9222")
+            
+            # Create a new page
+            page = browser.new_page()
+            
+            # Execute the task script
+            task_script = tasks[task_id]["script"]
+            exec_globals = {
+                'page': page,
+                'browser': browser,
+                'time': time
+            }
+            
+            exec(task_script, exec_globals)
+            
+            execution_status[execution_id]["status"] = "completed"
+            execution_status[execution_id]["completed_at"] = datetime.utcnow().isoformat()
+            
+            page.close()
+            browser.close()
         
     except Exception as e:
         logger.error(f"Automation failed: {e}")
